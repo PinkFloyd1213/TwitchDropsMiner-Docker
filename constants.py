@@ -103,6 +103,8 @@ SCRIPTS_PATH = Path(VENV_PATH, SYS_SCRIPTS)
 LANG_PATH = _resource_path("lang")
 # Other Paths
 LOG_PATH = Path(DATA_DIR, "log.txt")
+# copy of the "Output" panel, only written when TDM_DATA_DIR is set (Docker)
+OUTPUT_LOG_PATH = Path(DATA_DIR, "logs", "miner.log")
 DUMP_PATH = Path(DATA_DIR, "dump.dat")
 LOCK_PATH = Path(DATA_DIR, "lock.file")
 CACHE_PATH = Path(DATA_DIR, "cache")

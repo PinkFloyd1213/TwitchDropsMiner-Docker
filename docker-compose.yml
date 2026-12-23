@@ -7,7 +7,7 @@ services:
     environment:
       - VNC_PASSWORD=secret # 8 characters max
     volumes:
-      - ./data:/data # cookies.jar, settings.json, cache, log.txt
+      - ./data:/data # cookies.jar, settings.json, cache, logs/
     restart: unless-stopped
     logging:
       options:
