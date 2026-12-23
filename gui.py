@@ -1272,6 +1272,8 @@ class Notebook:
 class CampaignDisplay(TypedDict):
     frame: ttk.Frame
     status: ttk.Label
+    item: int  # canvas window item holding the frame
+    visible: bool
 
 
 class InventoryOverview:
@@ -1353,12 +1355,10 @@ class InventoryOverview:
         yscroll.grid(column=1, row=1, sticky="ns")
         self._canvas.configure(xscrollcommand=xscroll.set, yscrollcommand=yscroll.set)
         self._canvas.bind("<Configure>", self._canvas_update)
-        self._main_frame = ttk.Frame(self._canvas)
         self._canvas.bind(
             "<Enter>", lambda e: self._canvas.bind_all("<MouseWheel>", self._on_mousewheel)
         )
         self._canvas.bind("<Leave>", lambda e: self._canvas.unbind_all("<MouseWheel>"))
-        self._canvas.create_window(0, 0, anchor="nw", window=self._main_frame)
         self._campaigns: dict[DropsCampaign, CampaignDisplay] = {}
         self._drops: dict[str, ttk.Label] = {}
 
@@ -1368,14 +1368,13 @@ class InventoryOverview:
 
     def _update_visibility(self, campaign: DropsCampaign):
         # True if the campaign is supposed to show, False makes it hidden.
-        frame = self._campaigns[campaign]["frame"]
         not_linked = bool(self._filters["not_linked"].get())
         expired = bool(self._filters["expired"].get())
         excluded = bool(self._filters["excluded"].get())
         upcoming = bool(self._filters["upcoming"].get())
         finished = bool(self._filters["finished"].get())
         priority_only = self._settings.priority_mode is PriorityMode.PRIORITY_ONLY
-        if (
+        self._campaigns[campaign]["visible"] = (
             campaign.required_minutes > 0  # don't show sub-only campaigns
             and (not_linked or campaign.eligible)
             and (campaign.active or upcoming and campaign.upcoming or expired and campaign.expired)
@@ -1386,10 +1385,7 @@ class InventoryOverview:
                 )
             )
             and (finished or not campaign.finished)
-        ):
-            frame.grid()
-        else:
-            frame.grid_remove()
+        )
 
     def _on_tab_switched(self, event: tk.Event[ttk.Notebook]) -> None:
         if self._manager.tabs.current_tab() == 1:
@@ -1420,7 +1416,20 @@ class InventoryOverview:
 
     def _canvas_update(self, event: tk.Event[tk.Canvas] | None = None):
         self._canvas.update_idletasks()
-        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+        # NOTE: every campaign has its own canvas item, instead of all of them sharing one tall frame.
+        # ttk widgets draw through a pixmap of their own size, and X11 kills the application
+        # with a BadAlloc error if any side of it exceeds 32767px, which ~150 campaigns can reach.
+        displays = self._campaigns.values()
+        width = max((d["frame"].winfo_reqwidth() for d in displays if d["visible"]), default=0)
+        y = 0
+        for display in displays:
+            if display["visible"]:
+                self._canvas.coords(display["item"], 0, y + 3)
+                self._canvas.itemconfigure(display["item"], state="normal", width=width)
+                y += display["frame"].winfo_reqheight() + 6
+            else:
+                self._canvas.itemconfigure(display["item"], state="hidden")
+        self._canvas.configure(scrollregion=(0, 0, width, y))
 
     def _on_mousewheel(self, event: tk.Event[tk.Misc]):
         delta = -1 if event.delta > 0 else 1
@@ -1432,8 +1441,7 @@ class InventoryOverview:
         scroll(delta, "units")
 
     async def add_campaign(self, campaign: DropsCampaign) -> None:
-        campaign_frame = ttk.Frame(self._main_frame, relief="ridge", borderwidth=1, padding=4)
-        campaign_frame.grid(column=0, row=len(self._campaigns), sticky="nsew", pady=3)
+        campaign_frame = ttk.Frame(self._canvas, relief="ridge", borderwidth=1, padding=4)
         campaign_frame.rowconfigure(4, weight=1)
         campaign_frame.columnconfigure(1, weight=1)
         campaign_frame.columnconfigure(3, weight=10000)
@@ -1447,12 +1455,16 @@ class InventoryOverview:
             campaign_frame, text=status_text, takefocus=False, foreground=status_color
         )
         status_label.grid(column=1, row=1, sticky="w", padx=4)
-        # NOTE: We have to save the campaign's frame and status before any awaits happen,
-        # otherwise the len(self._campaigns) call may overwrite an existing frame,
-        # if the campaigns are added concurrently.
+        # NOTE: We have to save the campaign's display before any awaits happen,
+        # to keep the order if the campaigns are added concurrently.
+        # The frame stays hidden until the inventory tab is refreshed.
         self._campaigns[campaign] = {
             "frame": campaign_frame,
             "status": status_label,
+            "item": self._canvas.create_window(
+                0, 0, anchor="nw", window=campaign_frame, state="hidden"
+            ),
+            "visible": False,
         }
         # Starts / Ends
         MouseOverLabel(
@@ -1536,10 +1548,12 @@ class InventoryOverview:
             self._canvas_update()
 
     def clear(self) -> None:
-        for child in self._main_frame.winfo_children():
-            child.destroy()
+        for display in self._campaigns.values():
+            self._canvas.delete(display["item"])
+            display["frame"].destroy()
         self._drops.clear()
         self._campaigns.clear()
+        self._canvas.configure(scrollregion=(0, 0, 0, 0))
 
     def update_progress(self, drop: TimedDrop, label: ttk.Label) -> None:
         progress_text: str
@@ -1585,6 +1599,9 @@ class InventoryOverview:
         if label is None:
             return
         self.update_progress(drop, label)
+        if self._manager.tabs.current_tab() == 1:
+            # the text may have changed the height of the campaign's frame
+            self._canvas_update()
 
 
 def proxy_validate(entry: PlaceholderEntry, settings: Settings) -> bool:
