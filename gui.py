@@ -15,6 +15,7 @@ from textwrap import dedent
 from math import log10, ceil
 from dataclasses import dataclass
 from tkinter.font import Font, nametofont
+from logging.handlers import RotatingFileHandler
 from functools import partial, cached_property
 from datetime import datetime, timedelta, timezone
 from tkinter import Tk, ttk, StringVar, DoubleVar, IntVar
@@ -37,6 +38,7 @@ if sys.platform == "win32":
 if sys.platform == "darwin":
     import AppKit
 
+from version import __version__
 from translate import _
 from cache import ImageCache
 from exceptions import MinerException, ExitRequest
@@ -51,6 +53,7 @@ from constants import (
     MAX_WEBSOCKETS,
     WS_TOPICS_LIMIT,
     OUTPUT_FORMATTER,
+    OUTPUT_LOG_PATH,
     State,
     PriorityMode,
 )
@@ -73,6 +76,40 @@ DIGITS = ceil(log10(WS_TOPICS_LIMIT))
 ######################
 # GUI ELEMENTS START #
 ######################
+
+
+# Separate from the "TwitchDrops" logger, which itself prints to the output panel
+output_logger = logging.getLogger("TwitchDropsOutput")
+output_logger.propagate = False
+output_logger.addHandler(logging.NullHandler())
+
+
+def setup_output_log() -> None:
+    """
+    Copy everything shown in the output panel to stdout and to a rotating log file,
+    so that it survives a restart.
+    """
+    output_logger.setLevel(logging.INFO)
+    formatter = logging.Formatter("{asctime}: {message}", style='{', datefmt="%Y-%m-%d %H:%M:%S")
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    error: OSError | None = None
+    try:
+        OUTPUT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        # current file + 5 previous ones, 2 MB each
+        handlers.append(
+            RotatingFileHandler(
+                OUTPUT_LOG_PATH, maxBytes=2 * 1024 ** 2, backupCount=5, encoding="utf8"
+            )
+        )
+    except OSError as exc:
+        # an unwritable folder shouldn't prevent mining
+        error = exc
+    for handler in handlers:
+        handler.setFormatter(formatter)
+        output_logger.addHandler(handler)
+    output_logger.info(f"===== Started v{__version__} =====")
+    if error is not None:
+        output_logger.info(f"Cannot write the log file: {error}")
 
 
 class _TKOutputHandler(logging.Handler):
@@ -830,12 +867,13 @@ class ConsoleOutput:
 
     def print(self, message: str):
         stamp = datetime.now().strftime("%X")
-        if '\n' in message:
-            message = message.replace('\n', f"\n{stamp}: ")
+        text = message.replace('\n', f"\n{stamp}: ")
         self._text.config(state="normal")
-        self._text.insert("end", f"{stamp}: {message}\n")
+        self._text.insert("end", f"{stamp}: {text}\n")
         self._text.see("end")  # scroll to the newly added line
         self._text.config(state="disabled")
+        # NOTE: this logger has no handlers unless setup_output_log was called
+        output_logger.info(message)
 
     def configure_theme(self, *, bg: str, fg: str, sel_bg: str, sel_fg: str):
         # Apply colors to the Tk Text widget used for console output

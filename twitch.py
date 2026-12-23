@@ -1346,9 +1346,14 @@ class Twitch:
                     yield response
                     return
                 self.print(_("error", "site_down").format(seconds=round(delay)))
-            except aiohttp.ClientConnectorCertificateError:
-                # for a case where SSL verification fails
-                raise
+            except aiohttp.ClientConnectorCertificateError as exc:
+                # SSL verification failed: the connection is still refused, but this can be
+                # temporary (network outage, router or DNS filter answering instead of Twitch),
+                # so retry later instead of terminating the application
+                self.print(
+                    _("error", "no_connection").format(seconds=round(delay), url=str(url))
+                    + f"\n{exc.certificate_error}"
+                )
             except (
                 aiohttp.ClientConnectionError, asyncio.TimeoutError, aiohttp.ClientPayloadError
             ):

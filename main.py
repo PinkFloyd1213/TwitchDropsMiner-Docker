@@ -23,6 +23,7 @@ if __name__ == "__main__":
     truststore.inject_into_ssl()
 
     from translate import _
+    from gui import setup_output_log
     from twitch import Twitch
     from settings import Settings
     from version import __version__
@@ -156,6 +157,9 @@ if __name__ == "__main__":
             logger.addHandler(handler)
         logging.getLogger("TwitchDrops.gql").setLevel(settings.debug_gql)
         logging.getLogger("TwitchDrops.websocket").setLevel(settings.debug_ws)
+
+        if "TDM_DATA_DIR" in os.environ:
+            setup_output_log()
 
         exit_status = 0
         client = Twitch(settings)

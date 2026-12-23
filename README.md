@@ -68,7 +68,7 @@ Access the GUI at: `http://<your-host-ip>:6080/`
 | Variable       | Description                            | Default        |
 | -------------- | -------------------------------------- | -------------- |
 | `VNC_PASSWORD` | Password to access the VNC GUI session (VNC only uses the first 8 characters) | `twitch_miner` |
-| `TDM_DATA_DIR` | Folder where `cookies.jar`, `settings.json`, the cache and `log.txt` are stored | `/data` |
+| `TDM_DATA_DIR` | Folder where `cookies.jar`, `settings.json`, the cache and `logs/` are stored | `/data` |
 
 Mount `/data` as a volume (see above) so your login session and settings survive container rebuilds and updates.
 
@@ -96,6 +96,17 @@ Twitch's anti-bot protection rejects logins made from the Chromium running insid
 
 > [!WARNING]
 > This token gives full access to your Twitch account. Never paste it anywhere other than the container's browser.
+
+---
+
+## 📜 Logs
+
+Everything shown in the miner's `Output` panel, crash details included, is also written to:
+
+* `docker logs <container>`
+* `/data/logs/miner.log`, which survives restarts and updates. At 2 MB it is renamed to `miner.log.1` and a new file is started; the 5 previous files are kept.
+
+Each start of the miner is marked with a `===== Started ... =====` line.
 
 ---
 
